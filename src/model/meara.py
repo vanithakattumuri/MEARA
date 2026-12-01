@@ -258,9 +258,21 @@ class MEARAAligner:
             attr_word_mats.append((aw_s, aw_t))
             attr_char_mats.append((ac_s, ac_t))
             if cfg.use_dense_emb and self.dense_encoder is not None:
-                e_s = self.dense_encoder.encode(s_vals, normalize_embeddings=True)
-                e_t = self.dense_encoder.encode(t_vals, normalize_embeddings=True)
-                attr_emb_mats.append((e_s, e_t))
+                uniq_vals = sorted({v for v in (s_vals + t_vals) if v})
+                if uniq_vals:
+                    u_emb = self.dense_encoder.encode(uniq_vals, normalize_embeddings=True, show_progress_bar=False)
+                    if len(uniq_vals) >= 4:
+                        u_emb = u_emb - np.mean(u_emb, axis=0, keepdims=True)
+                        norms = np.linalg.norm(u_emb, axis=1, keepdims=True)
+                        u_emb = u_emb / np.maximum(norms, 1e-12)
+                    dim = u_emb.shape[1]
+                    emb_map = {txt: u_emb[k] for k, txt in enumerate(uniq_vals)}
+                    zero_vec = np.zeros(dim, dtype=u_emb.dtype)
+                    e_s = np.vstack([emb_map.get(v, zero_vec) for v in s_vals])
+                    e_t = np.vstack([emb_map.get(v, zero_vec) for v in t_vals])
+                    attr_emb_mats.append((e_s, e_t))
+                else:
+                    attr_emb_mats.append(None)
             else:
                 attr_emb_mats.append(None)
 
