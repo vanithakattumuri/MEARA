@@ -1,0 +1,34 @@
+project: MEARA
+description: "Missing-Evidence-Aware Reliable Alignment"
+blocking:
+  top_k: 20
+
+representation:
+  phrase_encoder: "Lihuchen/pearl_base"
+  alpha_emb: 0.45
+  alpha_char: 0.35
+  alpha_word: 0.20
+  numeric_sigma: 0.22
+  rare_code_max_freq: 4
+
+recovery:
+  gamma_discount: 0.85
+  text_word_weight: 0.55
+  text_char_weight: 0.45
+
+reliability:
+  pseudo_anchor_threshold: 0.62
+  margin_floor_epsilon: 0.04
+  sharpness_general: 1.5
+  sharpness_high_collision: 2.2
+
+shrinkage_and_gate:
+  prior_lambda0: 0.25
+  csls_neighbors_r: 3
+  csls_beta: 0.06
+  abstention_tau: 0.10
+
+evaluation:
+  missingness_rates: [0.0, 0.20, 0.40]
+  dropout_seeds: [42, 43, 44, 45, 46, 47, 48, 49, 50, 51]
+  walmart_amazon_split: "heldout_test"
