@@ -109,7 +109,16 @@ def run_fellegi_sunter_em(
     for u in scores_by_src:
         scores_by_src[u].sort(key=lambda x: -x[1])
 
-    matches = reciprocal_open_world_gate(scores_by_src, tau=tau, use_reciprocal=True)
+    s2_vals = [
+        sorted(cands, key=lambda x: -x[1])[1][1]
+        for cands in scores_by_src.values()
+        if len(cands) > 1
+    ]
+    tau_eff = max(tau, float(np.percentile(s2_vals, 75))) if len(s2_vals) >= 10 else tau
+    margin_eff = 0.07 if len(s2_vals) >= 10 else 0.0
+    matches = reciprocal_open_world_gate(
+        scores_by_src, tau=tau_eff, use_reciprocal=True, min_margin=margin_eff
+    )
     return {
         "matches": matches,
         "rankings": scores_by_src,

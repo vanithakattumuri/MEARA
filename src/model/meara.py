@@ -37,10 +37,12 @@ class MEARAConfig:
     sharpness_general: float = 1.5
     sharpness_high_collision: float = 2.2
     high_collision_uniqueness_cutoff: float = 0.25
-    prior_lambda0: float = 0.25
+    prior_lambda0: float = 0.35
     csls_neighbors_r: int = 3
     csls_beta: float = 0.06
     abstention_tau: float = 0.10
+    abstention_margin: float = 0.07
+    recovery_min_sim: float = 0.45
     # Controlled single-factor ablation switches
     use_dense_emb: bool = True
     use_char_sim: bool = True
@@ -116,15 +118,20 @@ def reciprocal_open_world_gate(
     candidate_scores: Dict[int, List[Tuple[int, float]]],
     tau: float,
     use_reciprocal: bool = True,
+    min_margin: float = 0.0,
 ) -> List[Tuple[int, int, float]]:
-    """Apply open-world reciprocal top-1 uniqueness gate with abstention threshold tau."""
+    """Apply open-world reciprocal top-1 uniqueness gate with score & margin abstention."""
     best_tgt_for_src: Dict[int, Tuple[int, float]] = {}
     best_src_for_tgt: Dict[int, Tuple[int, float]] = {}
+    src_margins: Dict[int, float] = {}
 
     for u, cands in candidate_scores.items():
         if not cands:
             continue
-        v_star, s_star = max(cands, key=lambda x: x[1])
+        ranked = sorted(cands, key=lambda x: -x[1])
+        v_star, s_star = ranked[0]
+        s_second = ranked[1][1] if len(ranked) > 1 else 0.0
+        src_margins[u] = s_star - s_second
         best_tgt_for_src[u] = (v_star, s_star)
         for v, s in cands:
             prev = best_src_for_tgt.get(v)
@@ -133,7 +140,7 @@ def reciprocal_open_world_gate(
 
     matches: List[Tuple[int, int, float]] = []
     for u, (v, s) in best_tgt_for_src.items():
-        if s < tau:
+        if s < tau or src_margins.get(u, 0.0) < min_margin:
             continue
         if not use_reciprocal:
             matches.append((u, v, s))
@@ -309,8 +316,13 @@ class MEARAAligner:
                                 if wts
                                 else 0.0
                             )
-                    elif cfg.use_cross_field_recovery and tgt_has_text and obs_u:
-                        s_rec[idx] = cfg.gamma_discount * s_txt
+                    elif (
+                        cfg.use_cross_field_recovery
+                        and tgt_has_text
+                        and obs_u
+                        and s_txt >= cfg.recovery_min_sim
+                    ):
+                        s_rec[idx] = s_txt
                         o_eff[idx] = cfg.gamma_discount
 
                 pair_s_rec[(u, v)] = s_rec
@@ -397,10 +409,22 @@ class MEARAAligner:
             scored.sort(key=lambda x: -x[1])
             final_scores[u] = scored
 
+        if cfg.use_csls_and_gate:
+            s2_vals = [cands[1][1] for cands in final_scores.values() if len(cands) > 1]
+            tau_eff = (
+                max(cfg.abstention_tau, float(np.percentile(s2_vals, 75)))
+                if len(s2_vals) >= 10
+                else cfg.abstention_tau
+            )
+            margin_eff = cfg.abstention_margin if len(s2_vals) >= 10 else 0.0
+        else:
+            tau_eff = cfg.abstention_tau
+            margin_eff = 0.0
         matches = reciprocal_open_world_gate(
             final_scores,
-            tau=cfg.abstention_tau,
+            tau=tau_eff,
             use_reciprocal=cfg.use_csls_and_gate,
+            min_margin=margin_eff,
         )
 
         elapsed_sec = time.perf_counter() - t0
